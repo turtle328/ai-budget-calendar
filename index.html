@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Budget Calendar</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #181b24;
+    --border: #2a2f3d;
+    --text: #e6e8ee;
+    --muted: #8b92a5;
+    --accent: #6c8cff;
+    --good: #3fb950;
+    --warn: #d29922;
+    --bad: #f85149;
+    --ooo: #8957e5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 24px;
+  }
+  .app { width: 100%; max-width: 960px; display: grid; gap: 16px; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .settings { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 0.8rem; color: var(--muted); }
+  input[type="number"], input[type="text"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 1rem;
+    width: 160px;
+  }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--muted); }
+  button {
+    background: var(--border);
+    color: var(--text);
+    border: none;
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  button:hover { background: #363c4e; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .stat .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat .value { font-size: 1.5rem; font-weight: 600; margin-top: 4px; }
+  .stat.highlight { border-color: var(--accent); }
+  .stat.highlight .value { color: var(--accent); }
+  .progress { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin-top: 12px; position: relative; }
+  .progress .bar { height: 100%; background: var(--accent); transition: width 0.2s; }
+  .progress .pace { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--warn); }
+  .pace-text { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+  .cal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .cal-header h2 { margin: 0; font-size: 1.2rem; }
+  .cal-nav { display: flex; gap: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .dow { text-align: center; font-size: 0.75rem; color: var(--muted); padding: 4px 0; text-transform: uppercase; }
+  .day {
+    min-height: 78px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    user-select: none;
+  }
+  .day .num { font-weight: 600; font-size: 0.95rem; }
+  .day .tag { font-size: 0.75rem; color: var(--muted); }
+  .day.empty { visibility: hidden; }
+  .day.weekend { opacity: 0.35; }
+  .day.workday { cursor: pointer; }
+  .day.workday:hover { border-color: var(--accent); }
+  .day.past { opacity: 0.55; }
+  .day.remaining .tag { color: var(--good); font-weight: 600; }
+  .day.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .day.ooo { background: rgba(137, 87, 229, 0.18); border-color: var(--ooo); }
+  .day.ooo .tag { color: #c9a8ff; font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 0.8rem; color: var(--muted); }
+  .legend span::before {
+    content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle;
+  }
+  .legend .l-remaining::before { background: var(--good); }
+  .legend .l-ooo::before { background: var(--ooo); }
+  .legend .l-weekend::before { background: var(--border); }
+  .legend .l-today::before { border: 2px solid var(--accent); }
+  .hint { font-size: 0.8rem; color: var(--muted); }
+  .over { color: var(--bad) !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>AI Budget Calendar</h1>
+
+  <section class="panel settings">
+    <div class="field">
+      <label for="budget">Monthly budget</label>
+      <input type="number" id="budget" min="0" step="any">
+    </div>
+    <div class="field">
+      <label for="unit">Unit</label>
+      <input type="text" id="unit" placeholder="e.g. requests, $">
+    </div>
+    <div class="field">
+      <label for="used">Used this month</label>
+      <input type="number" id="used" min="0" step="any">
+    </div>
+    <label class="check"><input type="checkbox" id="includeToday"> Count today as a remaining day</label>
+  </section>
+
+  <section class="panel">
+    <div class="stats">
+      <div class="stat highlight"><div class="label">Per remaining workday</div><div class="value" id="statPerDay">-</div></div>
+      <div class="stat"><div class="label">Remaining budget</div><div class="value" id="statRemaining">-</div></div>
+      <div class="stat"><div class="label">Remaining workdays</div><div class="value" id="statDays">-</div></div>
+      <div class="stat"><div class="label">Workdays this month</div><div class="value" id="statTotalDays">-</div></div>
+      <div class="stat"><div class="label">OOO days</div><div class="value" id="statOoo">-</div></div>
+    </div>
+    <div class="progress" title="Usage vs. budget (yellow line = expected pace)">
+      <div class="bar" id="progressBar"></div>
+      <div class="pace" id="paceMarker"></div>
+    </div>
+    <div class="pace-text" id="paceText"></div>
+  </section>
+
+  <section class="panel">
+    <div class="cal-header">
+      <h2 id="monthLabel"></h2>
+      <div class="cal-nav">
+        <button id="prevBtn" aria-label="Previous month">&larr;</button>
+        <button id="todayBtn">Today</button>
+        <button id="nextBtn" aria-label="Next month">&rarr;</button>
+        <button id="clearOooBtn">Clear OOO</button>
+      </div>
+    </div>
+    <div class="grid" id="calendar"></div>
+    <div class="legend">
+      <span class="l-remaining">Remaining workday (shows daily allowance)</span>
+      <span class="l-ooo">Out of office</span>
+      <span class="l-weekend">Weekend (excluded)</span>
+      <span class="l-today">Today</span>
+    </div>
+    <p class="hint">Click any weekday to toggle Out of Office. Everything is saved in your browser's local storage.</p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = "aiBudgetCalendar.v1";
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  const defaultState = () => ({
+    budget: 300,
+    unit: "requests",
+    includeToday: true,
+    usedByMonth: {},
+    ooo: []
+  });
+
+  function loadState() {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    try {
+      return { ...defaultState(), ...JSON.parse(raw) };
+    } catch (e) {
+      if (e instanceof SyntaxError) return defaultState();
+      throw e;
+    }
+  }
+
+  const state = loadState();
+  const oooSet = new Set(state.ooo);
+
+  function save() {
+    state.ooo = [...oooSet].sort();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  const pad = n => String(n).padStart(2, "0");
+  const dateKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+  const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
+  const isWeekend = date => date.getDay() === 0 || date.getDay() === 6;
+  const fmt = n => {
+    if (!isFinite(n)) return "-";
+    const rounded = Math.round(n * 100) / 100;
+    return rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  };
+  const withUnit = n => {
+    const unit = state.unit.trim();
+    if (!unit) return fmt(n);
+    return unit === "$" ? `$${fmt(n)}` : `${fmt(n)} ${unit}`;
+  };
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let viewYear = today.getFullYear();
+  let viewMonth = today.getMonth();
+
+  const $ = id => document.getElementById(id);
+  const budgetInput = $("budget");
+  const unitInput = $("unit");
+  const usedInput = $("used");
+  const includeTodayInput = $("includeToday");
+
+  // Classifies each day of the viewed month and computes the budget numbers.
+  function computeMonth(y, m) {
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const days = [];
+    let totalWorkdays = 0, remainingWorkdays = 0, elapsedWorkdays = 0, oooCount = 0;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = new Date(y, m, d);
+      const key = dateKey(y, m, d);
+      const weekend = isWeekend(date);
+      const ooo = !weekend && oooSet.has(key);
+      const isToday = date.getTime() === today.getTime();
+      const isPast = date < today || (isToday && !state.includeToday);
+      let remaining = false;
+
+      if (!weekend) {
+        if (ooo) {
+          oooCount++;
+        } else {
+          totalWorkdays++;
+          if (isPast) elapsedWorkdays++;
+          else remaining = true;
+        }
+      }
+      if (remaining) remainingWorkdays++;
+      days.push({ d, date, key, weekend, ooo, isToday, isPast, remaining });
+    }
+
+    const used = Number(state.usedByMonth[monthKey(y, m)]) || 0;
+    const budget = Number(state.budget) || 0;
+    const remainingBudget = budget - used;
+    const perDay = remainingWorkdays > 0 ? Math.max(remainingBudget, 0) / remainingWorkdays : NaN;
+    const expectedUsed = totalWorkdays > 0 ? budget * (elapsedWorkdays / totalWorkdays) : 0;
+
+    return { days, totalWorkdays, remainingWorkdays, elapsedWorkdays, oooCount, used, budget, remainingBudget, perDay, expectedUsed };
+  }
+
+  function render() {
+    const mk = monthKey(viewYear, viewMonth);
+    const info = computeMonth(viewYear, viewMonth);
+
+    $("monthLabel").textContent = new Date(viewYear, viewMonth, 1)
+      .toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+    if (document.activeElement !== usedInput) usedInput.value = state.usedByMonth[mk] ?? "";
+
+    $("statPerDay").textContent = isFinite(info.perDay) ? withUnit(info.perDay) : "-";
+    $("statRemaining").textContent = withUnit(info.remainingBudget);
+    $("statRemaining").classList.toggle("over", info.remainingBudget < 0);
+    $("statDays").textContent = info.remainingWorkdays;
+    $("statTotalDays").textContent = info.totalWorkdays;
+    $("statOoo").textContent = info.oooCount;
+
+    const pct = info.budget > 0 ? Math.min(info.used / info.budget, 1) * 100 : 0;
+    const pacePct = info.budget > 0 ? Math.min(info.expectedUsed / info.budget, 1) * 100 : 0;
+    const bar = $("progressBar");
+    bar.style.width = `${pct}%`;
+    bar.style.background = info.used > info.budget ? "var(--bad)"
+      : info.used > info.expectedUsed ? "var(--warn)" : "var(--good)";
+    $("paceMarker").style.left = `calc(${pacePct}% - 1px)`;
+
+    const diff = info.expectedUsed - info.used;
+    let paceMsg = `Used ${withUnit(info.used)} of ${withUnit(info.budget)} (${fmt(pct)}%). `;
+    if (info.remainingWorkdays === 0 && info.elapsedWorkdays === 0) {
+      paceMsg += "No workdays in this month.";
+    } else if (diff >= 0) {
+      paceMsg += `On pace: ${withUnit(diff)} under the expected ${withUnit(info.expectedUsed)} so far.`;
+    } else {
+      paceMsg += `Ahead of pace: ${withUnit(-diff)} over the expected ${withUnit(info.expectedUsed)} so far.`;
+    }
+    $("paceText").textContent = paceMsg;
+
+    const cal = $("calendar");
+    cal.innerHTML = "";
+    DOW.forEach(name => {
+      const el = document.createElement("div");
+      el.className = "dow";
+      el.textContent = name;
+      cal.appendChild(el);
+    });
+
+    const firstDow = new Date(viewYear, viewMonth, 1).getDay();
+    for (let i = 0; i < firstDow; i++) {
+      const el = document.createElement("div");
+      el.className = "day empty";
+      cal.appendChild(el);
+    }
+
+    info.days.forEach(day => {
+      const el = document.createElement("div");
+      const classes = ["day"];
+      let tag = "";
+      if (day.weekend) {
+        classes.push("weekend");
+      } else {
+        classes.push("workday");
+        if (day.ooo) { classes.push("ooo"); tag = "OOO"; }
+        else if (day.remaining) { classes.push("remaining"); tag = isFinite(info.perDay) ? withUnit(info.perDay) : ""; }
+        else if (day.isPast) { classes.push("past"); }
+      }
+      if (day.isToday) classes.push("today");
+      el.className = classes.join(" ");
+      el.innerHTML = `<span class="num">${day.d}</span><span class="tag"></span>`;
+      el.querySelector(".tag").textContent = tag;
+
+      if (!day.weekend) {
+        el.title = day.ooo ? "Click to mark as working" : "Click to mark Out of Office";
+        el.addEventListener("click", () => {
+          if (oooSet.has(day.key)) oooSet.delete(day.key);
+          else oooSet.add(day.key);
+          save();
+          render();
+        });
+      }
+      cal.appendChild(el);
+    });
+  }
+
+  budgetInput.value = state.budget;
+  unitInput.value = state.unit;
+  includeTodayInput.checked = state.includeToday;
+
+  budgetInput.addEventListener("input", () => { state.budget = budgetInput.value === "" ? 0 : Number(budgetInput.value); save(); render(); });
+  unitInput.addEventListener("input", () => { state.unit = unitInput.value; save(); render(); });
+  usedInput.addEventListener("input", () => {
+    const mk = monthKey(viewYear, viewMonth);
+    if (usedInput.value === "") delete state.usedByMonth[mk];
+    else state.usedByMonth[mk] = Number(usedInput.value);
+    save();
+    render();
+  });
+  includeTodayInput.addEventListener("change", () => { state.includeToday = includeTodayInput.checked; save(); render(); });
+
+  const shiftMonth = delta => {
+    const d = new Date(viewYear, viewMonth + delta, 1);
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    render();
+  };
+  $("prevBtn").addEventListener("click", () => shiftMonth(-1));
+  $("nextBtn").addEventListener("click", () => shiftMonth(1));
+  $("todayBtn").addEventListener("click", () => { viewYear = today.getFullYear(); viewMonth = today.getMonth(); render(); });
+  $("clearOooBtn").addEventListener("click", () => {
+    const prefix = monthKey(viewYear, viewMonth) + "-";
+    [...oooSet].filter(k => k.startsWith(prefix)).forEach(k => oooSet.delete(k));
+    save();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
