@@ -105,6 +105,13 @@
   .legend .l-today::before { border: 2px solid var(--accent); }
   .hint { font-size: 0.8rem; color: var(--muted); }
   .over { color: var(--bad) !important; }
+  .daily-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .daily-header h2 { margin: 0; font-size: 1.1rem; }
+  .daily-status { font-size: 0.85rem; color: var(--muted); margin: 10px 0 0; }
+  .daily-status.warning { color: var(--warn); }
+  #saveStartBtn:not(:disabled) { background: var(--accent); color: var(--bg); font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:disabled:hover { background: var(--border); }
 </style>
 </head>
 <body>
@@ -125,6 +132,18 @@
       <input type="number" id="used" min="0" step="any">
     </div>
     <label class="check"><input type="checkbox" id="includeToday"> Count today as a remaining day</label>
+  </section>
+
+  <section class="panel" aria-labelledby="dailyTitle">
+    <div class="daily-header">
+      <h2 id="dailyTitle">Today's usage</h2>
+      <button id="saveStartBtn" type="button" aria-describedby="dailyStatus">Save Start of Day Usage</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Start of day usage</div><div class="value" id="statStartUsage">-</div></div>
+      <div class="stat highlight"><div class="label">Used since saving</div><div class="value" id="statDailyUsage">-</div></div>
+    </div>
+    <p class="daily-status" id="dailyStatus" role="status"></p>
   </section>
 
   <section class="panel">
@@ -173,6 +192,7 @@
     unit: "requests",
     includeToday: true,
     usedByMonth: {},
+    startUsageByDay: {},
     ooo: []
   });
 
@@ -210,8 +230,11 @@
     return unit === "$" ? `$${fmt(n)}` : `${fmt(n)} ${unit}`;
   };
 
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const localToday = () => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  };
+  let today = localToday();
   let viewYear = today.getFullYear();
   let viewMonth = today.getMonth();
 
@@ -220,6 +243,59 @@
   const unitInput = $("unit");
   const usedInput = $("used");
   const includeTodayInput = $("includeToday");
+
+  const todayKey = () => dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayMonthKey = () => monthKey(today.getFullYear(), today.getMonth());
+  const validUsage = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+  function renderDailyUsage() {
+    const baseline = state.startUsageByDay[todayKey()];
+    const used = state.usedByMonth[todayMonthKey()];
+    const saved = validUsage(baseline);
+    const hasUsage = validUsage(used);
+    const viewingTodayMonth = monthKey(viewYear, viewMonth) === todayMonthKey();
+    const button = $("saveStartBtn");
+    const status = $("dailyStatus");
+
+    $("statStartUsage").textContent = saved ? withUnit(baseline) : "-";
+    $("statDailyUsage").textContent = saved && hasUsage && used >= baseline
+      ? withUnit(used - baseline) : "-";
+    button.disabled = saved || !hasUsage || !viewingTodayMonth;
+    button.textContent = saved ? "Start of Day Usage Saved" : "Save Start of Day Usage";
+
+    let message;
+    let warning = false;
+    if (!saved) {
+      warning = true;
+      message = "No start of day usage saved for today. ";
+      if (!viewingTodayMonth) message += "Return to the current month to save it.";
+      else if (!hasUsage) message += "Enter your current monthly usage (0 if none), then click Save Start of Day Usage.";
+      else message += "Confirm your current monthly usage, then click Save Start of Day Usage.";
+    } else if (!hasUsage) {
+      warning = true;
+      message = "Enter your current monthly usage to calculate today's usage.";
+    } else if (used < baseline) {
+      warning = true;
+      message = "Monthly usage is below the saved baseline. Check your monthly usage entry.";
+    } else {
+      message = "Baseline saved for today. Update Used this month throughout the day to track usage since saving.";
+    }
+    status.textContent = message;
+    status.classList.toggle("warning", warning);
+  }
+
+  // Refresh local dates even when the page stays open overnight.
+  function refreshToday() {
+    const next = localToday();
+    if (next.getTime() === today.getTime()) return false;
+    const viewingTodayMonth = monthKey(viewYear, viewMonth) === todayMonthKey();
+    today = next;
+    if (viewingTodayMonth) {
+      viewYear = today.getFullYear();
+      viewMonth = today.getMonth();
+    }
+    return true;
+  }
 
   // Classifies each day of the viewed month and computes the budget numbers.
   function computeMonth(y, m) {
@@ -259,6 +335,7 @@
   }
 
   function render() {
+    if (refreshToday()) usedInput.value = state.usedByMonth[monthKey(viewYear, viewMonth)] ?? "";
     const mk = monthKey(viewYear, viewMonth);
     const info = computeMonth(viewYear, viewMonth);
 
@@ -266,6 +343,8 @@
       .toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
     if (document.activeElement !== usedInput) usedInput.value = state.usedByMonth[mk] ?? "";
+
+    renderDailyUsage();
 
     $("statPerDay").textContent = isFinite(info.perDay) ? withUnit(info.perDay) : "-";
     $("statRemaining").textContent = withUnit(info.remainingBudget);
@@ -348,7 +427,22 @@
   usedInput.addEventListener("input", () => {
     const mk = monthKey(viewYear, viewMonth);
     if (usedInput.value === "") delete state.usedByMonth[mk];
-    else state.usedByMonth[mk] = Number(usedInput.value);
+    else if (validUsage(usedInput.valueAsNumber)) state.usedByMonth[mk] = usedInput.valueAsNumber;
+    else delete state.usedByMonth[mk];
+    save();
+    render();
+  });
+  $("saveStartBtn").addEventListener("click", () => {
+    if (refreshToday()) {
+      usedInput.value = state.usedByMonth[monthKey(viewYear, viewMonth)] ?? "";
+      render();
+      return;
+    }
+    const key = todayKey();
+    const used = state.usedByMonth[todayMonthKey()];
+    if (monthKey(viewYear, viewMonth) !== todayMonthKey()
+      || validUsage(state.startUsageByDay[key]) || !validUsage(used)) return;
+    state.startUsageByDay[key] = used;
     save();
     render();
   });
@@ -369,6 +463,16 @@
     save();
     render();
   });
+
+  function checkDateChange() {
+    if (refreshToday()) {
+      usedInput.value = state.usedByMonth[monthKey(viewYear, viewMonth)] ?? "";
+      render();
+    }
+  }
+  window.addEventListener("focus", checkDateChange);
+  document.addEventListener("visibilitychange", checkDateChange);
+  setInterval(checkDateChange, 15000);
 
   render();
 })();
